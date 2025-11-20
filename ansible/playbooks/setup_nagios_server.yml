@@ -1,0 +1,40 @@
+- hosts: nagios
+  become: yes
+  vars:
+    monitored_host_ip: "{{ hostvars['app']['ansible_host'] | default('127.0.0.1') }}"
+  tasks:
+    - name: Update apt cache
+      apt: update_cache=yes
+
+    - name: Install Nagios server and plugins
+      apt:
+        name: ['nagios3','nagios-nrpe-plugin','apache2','php','libapache2-mod-php']
+        state: present
+        update_cache: yes
+
+    - name: Create host/service config for vacationeer
+      copy:
+        dest: /etc/nagios3/conf.d/vacationeer.cfg
+        content: |
+          define host {
+            use                     generic-host
+            host_name               vacationeer_app
+            alias                   Vacationeer App
+            address                 {{ monitored_host_ip }}
+            max_check_attempts      5
+            check_period            24x7
+            notification_interval   30
+            notification_period     24x7
+          }
+
+          define service {
+            use                     generic-service
+            host_name               vacationeer_app
+            service_description     HTTP
+            check_command           check_http!-I {{ monitored_host_ip }} -p 80 -u /
+          }
+
+    - name: Restart Nagios
+      service:
+        name: nagios3
+        state: restarted

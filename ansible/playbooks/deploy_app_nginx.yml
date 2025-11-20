@@ -1,0 +1,130 @@
+---
+- hosts: app
+  become: yes
+
+  vars:
+    site_root: /var/www/vacationeer
+    artifact_path: /tmp/vacationeer-build.zip
+
+  tasks:
+
+    # ---------------------------------------------------
+    # 1. Install dependencies
+    # ---------------------------------------------------
+    - name: Update apt cache
+      apt:
+        update_cache: yes
+
+    - name: Install nginx and unzip
+      apt:
+        name:
+          - nginx
+          - unzip
+        state: present
+
+    # ---------------------------------------------------
+    # 2. Clean + recreate site directory
+    # ---------------------------------------------------
+    - name: Remove old site directory
+      file:
+        path: "{{ site_root }}"
+        state: absent
+
+    - name: Create new site directory
+      file:
+        path: "{{ site_root }}"
+        state: directory
+        owner: www-data
+        group: www-data
+        mode: "0755"
+
+    # ---------------------------------------------------
+    # 3. Make sure ZIP exists (uploaded by GitHub Actions)
+    # ---------------------------------------------------
+    - name: Check if ZIP exists
+      stat:
+        path: "{{ artifact_path }}"
+      register: zipfile
+
+    - name: Fail if ZIP missing
+      fail:
+        msg: "ERROR: /tmp/vacationeer-build.zip not found on EC2!"
+      when: not zipfile.stat.exists
+
+    # ---------------------------------------------------
+    # 4. Extract React build ZIP
+    # ---------------------------------------------------
+    - name: Extract build artifact
+      unarchive:
+        src: "{{ artifact_path }}"
+        dest: "{{ site_root }}"
+        remote_src: yes
+
+    # ---------------------------------------------------
+    # 5. Nginx configuration for React SPA
+    # ---------------------------------------------------
+    - name: Upload Nginx site config
+      copy:
+        dest: /etc/nginx/sites-available/vacationeer
+        content: |
+          server {
+              listen 80;
+              server_name _;
+
+              root {{ site_root }}/build;
+              index index.html index.htm;
+
+              location / {
+                  try_files $uri /index.html;
+              }
+          }
+
+    - name: Enable vacationeer site
+      file:
+        src: /etc/nginx/sites-available/vacationeer
+        dest: /etc/nginx/sites-enabled/vacationeer
+        state: link
+
+    - name: Remove default nginx site
+      file:
+        path: /etc/nginx/sites-enabled/default
+        state: absent
+      ignore_errors: yes
+
+    - name: Restart nginx
+      service:
+        name: nginx
+        state: restarted
+
+    # ---------------------------------------------------
+    # 6. Install NRPE + Nagios plugins
+    # ---------------------------------------------------
+    - name: Install NRPE and Nagios plugins
+      apt:
+        name:
+          - nagios-nrpe-server
+          - nagios-plugins
+        state: present
+        update_cache: yes
+
+    # ---------------------------------------------------
+    # 7. Configure NRPE checks
+    # ---------------------------------------------------
+    - name: Configure NRPE HTTP check
+      lineinfile:
+        path: /etc/nagios/nrpe.cfg
+        regexp: '^command\[check_http\]'
+        line: 'command[check_http]=/usr/lib/nagios/plugins/check_http -I 127.0.0.1 -p 80 -u /'
+        create: yes
+
+    - name: Allow Nagios server IP in NRPE
+      lineinfile:
+        path: /etc/nagios/nrpe.cfg
+        regexp: '^allowed_hosts='
+        line: 'allowed_hosts=127.0.0.1,{{ hostvars["nagios"]["ansible_host"] | default("127.0.0.1") }}'
+        create: yes
+
+    - name: Restart NRPE
+      service:
+        name: nagios-nrpe-server
+        state: restarted
