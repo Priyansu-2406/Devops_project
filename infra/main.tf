@@ -1,6 +1,3 @@
-# ------------------------------
-# Minimal VPC (single subnet)
-# ------------------------------
 resource "aws_vpc" "main" {
   cidr_block = "10.0.0.0/16"
 
@@ -33,9 +30,8 @@ resource "aws_route_table_association" "public_assoc" {
   route_table_id = aws_route_table.public.id
 }
 
-# ------------------------------
 # Security Group for App Server
-# ------------------------------
+
 resource "aws_security_group" "app_sg" {
   name   = "vacationeer-app-sg"
   vpc_id = aws_vpc.main.id
@@ -62,9 +58,8 @@ resource "aws_security_group" "app_sg" {
   }
 }
 
-# ------------------------------
 # Security Group for Nagios Server
-# ------------------------------
+
 resource "aws_security_group" "nagios_sg" {
   name   = "vacationeer-nagios-sg"
   vpc_id = aws_vpc.main.id
@@ -93,9 +88,8 @@ resource "aws_security_group" "nagios_sg" {
   }
 }
 
-# ------------------------------
 # Ubuntu AMI
-# ------------------------------
+
 data "aws_ami" "ubuntu" {
   most_recent = true
   owners      = ["099720109477"] # Canonical
@@ -106,9 +100,8 @@ data "aws_ami" "ubuntu" {
   }
 }
 
-# ------------------------------
 # App Server (EC2)
-# ------------------------------
+
 resource "aws_instance" "app" {
   ami                    = data.aws_ami.ubuntu.id
   instance_type          = var.instance_type
@@ -121,9 +114,8 @@ resource "aws_instance" "app" {
   }
 }
 
-# ------------------------------
 # Nagios Server (EC2)
-# ------------------------------
+
 resource "aws_instance" "nagios" {
   ami                    = data.aws_ami.ubuntu.id
   instance_type          = var.nagios_instance_type
